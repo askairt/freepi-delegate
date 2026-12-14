@@ -86,9 +86,22 @@ function syncSkillsToFreepi() {
   return synced.sort();
 }
 
-function resolveToolPaths() {
-  const tools = ['node', 'npm', 'npx', 'git', 'python', 'powershell', 'bun', 'pnpm', 'dsh'];
+function commandExists(cmd) {
   const finder = process.platform === 'win32' ? 'where.exe' : 'which';
+  try {
+    const res = spawnSync(finder, [cmd], { encoding: 'utf8', timeout: 2000 });
+    return res.status === 0 && Boolean(res.stdout?.trim());
+  } catch {
+    return false;
+  }
+}
+
+function resolveToolPaths() {
+  const isWin = process.platform === 'win32';
+  const tools = isWin
+    ? ['node', 'npm', 'npx', 'git', 'python', 'powershell', 'bun', 'pnpm', 'dsh']
+    : ['node', 'npm', 'npx', 'git', 'python3', 'python', 'bash', 'bun', 'pnpm', 'dsh'];
+  const finder = isWin ? 'where.exe' : 'which';
   const found = [];
   for (const tool of tools) {
     try {
@@ -139,15 +152,21 @@ function scanWorkspaceTree(workspace, { maxDepth = 2, maxEntries = 80 } = {}) {
 }
 
 function buildEnvironmentContext(workspace, skills) {
+  const isWin = process.platform === 'win32';
+  const osLabel = isWin ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux';
+  const shellRule = isWin
+    ? '- **Shell / Command Rules:** You are on **Windows**. Use your built-in file tools (`read`, `edit`, `write`, `grep`, `find`, `ls`) first. When running shell commands, use Windows/PowerShell (`powershell.exe` or `cmd.exe`) or `node`. **NEVER** run Linux-only commands like `rm -rf`, `cat`, `grep`, `which`, `chmod`, `head`, `tail`, or `ls -la` directly in Windows cmd/PowerShell.'
+    : `- **Shell / Command Rules:** You are on **${osLabel}**. Use your built-in file tools (\`read\`, \`edit\`, \`write\`, \`grep\`, \`find\`, \`ls\`) first. When running shell commands, use standard POSIX \`bash\`/\`sh\` or \`node\`.`;
+
   const toolPaths = resolveToolPaths();
   const treeLines = scanWorkspaceTree(workspace);
   const skillsDir = path.join(os.homedir(), '.free-pi', 'agent', 'skills');
 
   const sections = [
     '## Environment & OS Rules (IMPORTANT)',
-    `- **OS:** Windows (${process.platform}, ${process.arch}) — Node ${process.version}`,
+    `- **OS:** ${osLabel} (${process.platform}, ${process.arch}) — Node ${process.version}`,
     `- **Workspace:** \`${workspace}\``,
-    '- **Shell / Command Rules:** You are on **Windows**. Use your built-in file tools (`read`, `edit`, `write`, `grep`, `find`, `ls`) first. When running shell commands, use Windows/PowerShell (`powershell.exe` or `cmd.exe`) or `node`. **NEVER** run Linux-only commands like `rm -rf`, `cat`, `grep`, `which`, `chmod`, `head`, `tail`, or `ls -la` directly in Windows cmd/PowerShell.',
+    shellRule,
     '',
     '## Essential Tool PATHs',
     ...(toolPaths.length ? toolPaths.map((t) => `- \`${t}\``) : ['- (none detected)']),
@@ -167,14 +186,91 @@ function buildEnvironmentContext(workspace, skills) {
   return sections.join('\n');
 }
 
-function copyToClipboardWindows(text) {
+function copyToClipboard(text) {
   if (!text) return false;
-  try {
-    const res = spawnSync('clip.exe', [], { input: text, encoding: 'utf8' });
-    return res.status === 0;
-  } catch {
-    return false;
+  const candidates =
+    process.platform === 'win32'
+      ? [['clip.exe', []]]
+      : process.platform === 'darwin'
+        ? [['pbcopy', []]]
+        : [
+            ['wl-copy', []],
+            ['xclip', ['-selection', 'clipboard']],
+            ['xsel', ['--clipboard', '--input']],
+          ];
+
+  for (const [cmd, args] of candidates) {
+    try {
+      const res = spawnSync(cmd, args, { input: text, encoding: 'utf8', timeout: 2000 });
+      if (res.status === 0) return true;
+    } catch {
+      // try next clipboard utility
+    }
   }
+  return false;
+}
+
+function escapeSendKeys(text) {
+  return String(text).replace(/([+^%~(){}[\]])/g, '{$1}');
+}
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
+function findLinuxTerminal(shFile) {
+  const quotedSh = shellQuote(shFile);
+  const specs = [
+    ['gnome-terminal', ['--wait', '--', 'bash', shFile]],
+    ['konsole', ['--nofork', '-e', 'bash', shFile]],
+    ['xfce4-terminal', ['--disable-server', '-e', `bash ${quotedSh}`]],
+    ['kitty', ['bash', shFile]],
+    ['alacritty', ['-e', 'bash', shFile]],
+    ['wezterm', ['start', '--', 'bash', shFile]],
+    ['xterm', ['-e', 'bash', shFile]],
+    ['x-terminal-emulator', ['-e', 'bash', shFile]],
+  ];
+  for (const [bin, args] of specs) {
+    if (commandExists(bin)) return { bin, args };
+  }
+  return null;
+}
+
+function attachResultCapture(child, workspace, tasksDir, stamp, startedAt) {
+  let lastPrintedTs = '';
+  const emitResult = (label, requireStop) => {
+    const sessionFile = findLatestSessionFile(workspace, { sinceMs: startedAt });
+    const result = readLastAssistantResponse(sessionFile, { sinceMs: startedAt });
+    if (!result || !result.text) return;
+    if (requireStop && result.stopReason === 'toolUse') return;
+    if (result.timestamp && result.timestamp === lastPrintedTs) return;
+    lastPrintedTs = result.timestamp || String(Date.now());
+    const resultFile = path.join(tasksDir, `result-${stamp}.md`);
+    fs.writeFileSync(resultFile, result.text + '\n', 'utf8');
+    console.log(`\n=== ${label} ===`);
+    console.log(`Session : ${result.sessionFile}`);
+    console.log(`Saved   : ${resultFile}`);
+    console.log(result.text);
+  };
+
+  const pollTimer = setInterval(() => {
+    try {
+      emitResult('Freepi Turn Complete', true);
+    } catch {
+      // ignore transient read errors while jsonl is being written
+    }
+  }, 2000);
+  pollTimer.unref();
+
+  child.on('exit', (code) => {
+    clearInterval(pollTimer);
+    try {
+      emitResult('Freepi Final Response', false);
+    } catch {
+      // ignore
+    }
+    process.exit(code ?? 0);
+  });
 }
 
 function main() {
@@ -215,8 +311,8 @@ function main() {
     ].join('\n');
     fs.writeFileSync(taskFile, content, 'utf8');
 
-    if (!opts.noClipboard && process.platform === 'win32') {
-      copiedToClipboard = copyToClipboardWindows(effectivePrompt);
+    if (!opts.noClipboard) {
+      copiedToClipboard = copyToClipboard(effectivePrompt);
     }
   }
 
@@ -229,10 +325,12 @@ function main() {
     freepiArgs.push('--continue');
   }
 
+  const tasksDir = path.join(os.homedir(), '.cospan', 'freepi-tasks');
+  fs.mkdirSync(tasksDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const startedAt = Date.now();
+
   if (process.platform === 'win32') {
-    const tasksDir = path.join(os.homedir(), '.cospan', 'freepi-tasks');
-    fs.mkdirSync(tasksDir, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const cmdFile = path.join(tasksDir, `launch-${stamp}.cmd`);
     const title = `Freepi - ${path.basename(workspace)} (${opts.model})`;
     const npxArgsStr = freepiArgs.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ');
@@ -264,10 +362,11 @@ function main() {
       JSON.stringify(
         {
           status: 'launching',
+          platform: process.platform,
           workspace,
           model: opts.model,
           taskFile,
-          cmdFile,
+          launcherFile: cmdFile,
           copiedToClipboard,
         },
         null,
@@ -275,7 +374,6 @@ function main() {
       )
     );
 
-    const startedAt = Date.now();
     const escapePs = (v) => String(v).replace(/'/g, "''");
     const gravitySession = path.join(os.homedir(), '.free-pi', 'gravity', 'session.json');
     const shouldAutoSubmit = Boolean(taskFile && !opts.noAutoPaste);
@@ -284,11 +382,11 @@ function main() {
       `$p = Start-Process -FilePath 'cmd.exe' -WorkingDirectory '${escapePs(workspace)}' -ArgumentList @('/c', '${escapePs(cmdFile)}') -PassThru`,
     ];
     if (shouldAutoSubmit) {
-      const msg = `Read ${taskFile} and execute the Task section.`;
+      const msg = escapeSendKeys(`Read ${taskFile} and execute the Task section.`);
       psLines.push(
         `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class Win32FG { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); }'`,
         `$t = Get-Date`,
-        `$d = $t.AddSeconds(12)`,
+        `$d = $t.AddSeconds(20)`,
         `while (-not $p.HasExited -and (Get-Date) -lt $d) {`,
         `  if (Test-Path '${escapePs(gravitySession)}') {`,
         `    if ((Get-Item '${escapePs(gravitySession)}').LastWriteTime -gt $t) { break }`,
@@ -313,65 +411,71 @@ function main() {
     const child = spawn('powershell.exe', ['-NoProfile', '-EncodedCommand', encodedPs], {
       stdio: 'inherit',
     });
-
-    let lastPrintedTs = '';
-    const emitResult = (label, requireStop) => {
-      const sessionFile = findLatestSessionFile(workspace, { sinceMs: startedAt });
-      const result = readLastAssistantResponse(sessionFile, { sinceMs: startedAt });
-      if (!result || !result.text) return;
-      if (requireStop && result.stopReason === 'toolUse') return;
-      if (result.timestamp && result.timestamp === lastPrintedTs) return;
-      lastPrintedTs = result.timestamp || String(Date.now());
-      const resultFile = path.join(tasksDir, `result-${stamp}.md`);
-      fs.writeFileSync(resultFile, result.text + '\n', 'utf8');
-      console.log(`\n=== ${label} ===`);
-      console.log(`Session : ${result.sessionFile}`);
-      console.log(`Saved   : ${resultFile}`);
-      console.log(result.text);
-    };
-
-    const pollTimer = setInterval(() => {
-      try {
-        emitResult('Freepi Turn Complete', true);
-      } catch {
-        // ignore transient read errors while jsonl is being written
-      }
-    }, 2000);
-    pollTimer.unref();
-
-    child.on('exit', (code) => {
-      clearInterval(pollTimer);
-      try {
-        emitResult('Freepi Final Response', false);
-      } catch {
-        // ignore
-      }
-      process.exit(code ?? 0);
-    });
+    attachResultCapture(child, workspace, tasksDir, stamp, startedAt);
     return;
-  } else {
-    // Fallback for non-Windows environments: spawn detached
-    const child = spawn('npx', freepiArgs, {
-      cwd: workspace,
-      detached: true,
-      stdio: 'ignore',
-    });
-    child.unref();
   }
+
+  // Linux / macOS: write a launcher shell script and open in a visible terminal when a GUI is available
+  const shFile = path.join(tasksDir, `launch-${stamp}.sh`);
+  const npxArgsStr = freepiArgs.map(shellQuote).join(' ');
+  const shLines = [
+    '#!/usr/bin/env bash',
+    `cd ${shellQuote(workspace)} || exit 1`,
+    'echo "=== Freepi Delegated Session ==="',
+    `echo "Workspace : ${workspace}"`,
+    `echo "Model     : ${opts.model}"`,
+    ...(taskFile
+      ? [
+          `echo "Task file : ${taskFile}"`,
+          copiedToClipboard
+            ? 'echo "Clipboard : Prompt copied (paste or ask Freepi: Read the task file above)"'
+            : `echo "Prompt    : Read ${taskFile} and execute the Task section."`,
+        ]
+      : []),
+    'echo ""',
+    `npx ${npxArgsStr}`,
+    'EXIT_CODE=$?',
+    'echo ""',
+    'echo "[Freepi exited with code $EXIT_CODE]"',
+    'exit $EXIT_CODE',
+  ];
+  fs.writeFileSync(shFile, shLines.join('\n') + '\n', { mode: 0o755 });
+
+  const hasGui =
+    process.platform === 'darwin' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+  const terminal =
+    process.platform === 'linux' && hasGui
+      ? findLinuxTerminal(shFile)
+      : process.platform === 'darwin'
+        ? { bin: 'open', args: ['-W', '-a', 'Terminal', shFile] }
+        : null;
 
   console.log(
     JSON.stringify(
       {
-        status: 'launched',
+        status: 'launching',
+        platform: process.platform,
+        terminal: terminal ? terminal.bin : 'direct',
         workspace,
         model: opts.model,
         taskFile,
+        launcherFile: shFile,
         copiedToClipboard,
       },
       null,
       2
     )
   );
+
+  if (terminal) {
+    const child = spawn(terminal.bin, terminal.args, { cwd: workspace, stdio: 'inherit' });
+    attachResultCapture(child, workspace, tasksDir, stamp, startedAt);
+    return;
+  }
+
+  // Headless / no GUI terminal fallback: run npx directly in foreground with full capture
+  const child = spawn('npx', freepiArgs, { cwd: workspace, stdio: 'inherit' });
+  attachResultCapture(child, workspace, tasksDir, stamp, startedAt);
 }
 
 main();

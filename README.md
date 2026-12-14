@@ -1,25 +1,24 @@
 # freepi-delegate
 
-An Antigravity skill for delegating tasks to [`free-pi-cli`](https://freepi.ai) (**Freepi**) in a **visible Windows terminal window** so you can watch the agent work live, with automatic response capture back to Antigravity.
+An Antigravity skill for delegating tasks to [`free-pi-cli`](https://freepi.ai) (**Freepi**) in a **visible terminal window** (Windows, Linux, and macOS) so you can watch the agent work live, with automatic response capture back to Antigravity.
 
 ## Features
 
-- **Visible `cmd.exe` terminal window:** Runs `npx -y free-pi-cli@latest` in your project workspace using `Start-Process ... -PassThru` inside a daemon task so Antigravity doesn't kill the window prematurely.
-- **Auto `--continue`:** Detects if a Freepi session already exists for the workspace and passes `--continue` automatically (skipping the `y/n continue the previous session?` prompt). Pass `--new` for a fresh session.
-- **Auto-submit:** Safely focuses the launched `cmd.exe` window (`GetForegroundWindow()` verified) and submits `"Read <taskFile> and execute the Task section."`, while also copying the full prompt to the Windows clipboard as a backup.
-- **Automatic Windows & Project Context:** Prepends:
-  - Windows OS & PowerShell command rules (prevents Linux-only commands like `rm -rf`, `cat`, `grep`)
-  - Resolved essential tool `PATH`s (`node`, `npm`, `npx`, `git`, `python`, `powershell`, etc.)
-  - Depth-2 workspace folder/file tree
-  - List of synced skills
+- **Visible terminal window (Cross-platform):**
+  - **Windows:** Launches `cmd.exe` via `Start-Process ... -PassThru` and auto-submits `"Read <taskFile> and execute the Task section."` (`SetForegroundWindow` + `WScript.Shell.SendKeys`).
+  - **Linux:** Launches a visible GUI terminal (`gnome-terminal --wait`, `konsole --nofork`, `xfce4-terminal`, `kitty`, `alacritty`, `wezterm`, `xterm`, or `x-terminal-emulator`), or falls back to direct foreground `npx` when headless.
+  - **macOS:** Launches `Terminal.app` via `open -W -a Terminal`.
+- **Auto `--continue`:** Detects if a Freepi session already exists for the current workspace and passes `--continue` automatically (skipping the `y/n continue the previous session?` prompt). Pass `--new` for a fresh session.
+- **Cross-platform Clipboard:** Copies the full prompt via `clip.exe` (Windows), `wl-copy` / `xclip` / `xsel` (Linux), or `pbcopy` (macOS).
+- **OS-Adaptive Context:** Prepends OS-appropriate shell rules (Windows PowerShell/cmd vs POSIX `bash`/`sh`), resolved tool `PATH`s, depth-2 workspace tree, and synced skills.
 - **Skill Syncing:** Automatically mirrors Antigravity user skills from `~/.gemini/config/skills/*` into `~/.free-pi/agent/skills/`.
 - **Zero-copy-paste `.jsonl` response capture:** Polls Freepi's session `.jsonl` under `~/.free-pi/agent/sessions/` and automatically delivers the final assistant response back to Antigravity when you `/quit` Freepi (and saves it to `~/.cospan/freepi-tasks/result-<timestamp>.md`).
 
 ## Prerequisites
 
-- **Windows** (for visible `cmd.exe` + `SetForegroundWindow` auto-submit; non-Windows falls back to detached `npx`)
 - **Node.js `>= 20.6`** (zero external npm dependencies)
 - **`free-pi-cli`** signed in (run `npx -y free-pi-cli@latest` once to sign in on `freepi.ai`)
+- **Linux optional:** A GUI terminal emulator (`gnome-terminal`, `konsole`, `kitty`, `alacritty`, `xterm`, etc.) and `wl-copy` / `xclip` / `xsel` for clipboard support
 
 ## Installation
 
@@ -27,17 +26,19 @@ An Antigravity skill for delegating tasks to [`free-pi-cli`](https://freepi.ai) 
 
 ```powershell
 git clone https://github.com/askairt/freepi-delegate.git "$HOME\.gemini\config\skills\freepi-delegate"
+node "$HOME\.gemini\config\skills\freepi-delegate\scripts\launch-freepi.mjs" --help
 ```
 
-Verify the scripts:
+### Option 2: Bash / Zsh (Linux / macOS)
 
-```powershell
-node "$HOME\.gemini\config\skills\freepi-delegate\scripts\launch-freepi.mjs" --help
+```bash
+git clone https://github.com/askairt/freepi-delegate.git "$HOME/.gemini/config/skills/freepi-delegate"
+node "$HOME/.gemini/config/skills/freepi-delegate/scripts/launch-freepi.mjs" --help
 ```
 
 Reload or restart Antigravity so `/freepi-delegate` appears in your skills list.
 
-### Option 2: Let an Antigravity Agent Install It
+### Option 3: Let an Antigravity Agent Install It
 
 Paste this to Antigravity:
 

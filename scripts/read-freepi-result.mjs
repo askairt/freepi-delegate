@@ -9,17 +9,22 @@ export function encodeFreepiWorkspaceDir(workspace) {
   return `--${encoded}--`;
 }
 
-export function findLatestSessionFile(workspace, { sinceMs = 0 } = {}) {
+export function findLatestSessionFile(workspace, { sinceMs = 0, allowFallback = sinceMs > 0 } = {}) {
   const sessionsRoot = path.join(os.homedir(), '.free-pi', 'agent', 'sessions');
   if (!fs.existsSync(sessionsRoot)) return null;
 
   const targetDir = path.join(sessionsRoot, encodeFreepiWorkspaceDir(workspace));
-  const candidateDirs = fs.existsSync(targetDir)
-    ? [targetDir]
-    : fs
-        .readdirSync(sessionsRoot, { withFileTypes: true })
-        .filter((d) => d.isDirectory())
-        .map((d) => path.join(sessionsRoot, d.name));
+  let candidateDirs = [];
+  if (fs.existsSync(targetDir)) {
+    candidateDirs = [targetDir];
+  } else if (allowFallback) {
+    candidateDirs = fs
+      .readdirSync(sessionsRoot, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => path.join(sessionsRoot, d.name));
+  } else {
+    return null;
+  }
 
   let latest = null;
   for (const dir of candidateDirs) {
