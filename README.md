@@ -41,7 +41,7 @@ Reload or restart Antigravity so `/freepi-delegate` appears in your skills list.
 
 Paste this to Antigravity:
 
-> Read the raw text of `https://raw.githubusercontent.com/askairt/freepi-delegate/master/docs/INSTALL_FOR_AGENTS.md` and follow it to install `freepi-delegate`.
+> Read the raw text of `https://raw.githubusercontent.com/askairt/freepi-delegate/main/docs/INSTALL_FOR_AGENTS.md` and follow it to install `freepi-delegate`.
 
 ## Usage
 
