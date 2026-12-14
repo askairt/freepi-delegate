@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+export function encodeFreepiWorkspaceDir(workspace) {
+  const resolved = path.resolve(workspace);
+  const encoded = resolved.replace(/:/g, '-').replace(/[\\/]+/g, '-').replace(/^-+|-+$/g, '');
+  return `--${encoded}--`;
+}
+
+export function findLatestSessionFile(workspace, { sinceMs = 0 } = {}) {
+  const sessionsRoot = path.join(os.homedir(), '.free-pi', 'agent', 'sessions');
+  if (!fs.existsSync(sessionsRoot)) return null;
+
+  const targetDir = path.join(sessionsRoot, encodeFreepiWorkspaceDir(workspace));
+  const candidateDirs = fs.existsSync(targetDir)
+    ? [targetDir]
+    : fs
+        .readdirSync(sessionsRoot, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => path.join(sessionsRoot, d.name));
+
+  let latest = null;
+  for (const dir of candidateDirs) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
+      const fullPath = path.join(dir, entry.name);
+      const stat = fs.statSync(fullPath);
+      if (sinceMs && stat.mtimeMs < sinceMs) continue;
+      if (!latest || stat.mtimeMs > latest.mtimeMs) {
+        latest = { file: fullPath, mtimeMs: stat.mtimeMs };
+      }
+    }
+  }
+  return latest?.file || null;
+}
+
+export function readLastAssistantResponse(sessionFile, { sinceMs = 0 } = {}) {
+  if (!sessionFile || !fs.existsSync(sessionFile)) return null;
+  const lines = fs.readFileSync(sessionFile, 'utf8').split(/\r?\n/).filter(Boolean);
+
+  let lastAssistant = null;
+  for (const line of lines) {
+    let obj;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (obj?.type !== 'message' || obj?.message?.role !== 'assistant') continue;
+    const msgTs = obj.message.timestamp || Date.parse(obj.timestamp || '') || 0;
+    if (sinceMs && msgTs && msgTs < sinceMs) continue;
+
+    const content = Array.isArray(obj.message.content) ? obj.message.content : [];
+    const text = content
+      .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+      .map((part) => part.text)
+      .join('\n')
+      .trim();
+
+    if (text) {
+      lastAssistant = {
+        sessionFile,
+        model: obj.message.model || null,
+        stopReason: obj.message.stopReason || null,
+        timestamp: obj.timestamp || null,
+        usage: obj.message.usage || null,
+        text,
+      };
+    }
+  }
+  return lastAssistant;
+}
+
+function parseArgs(argv) {
+  const opts = { workspace: process.cwd(), sinceMs: 0, json: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--workspace' || arg === '-w') opts.workspace = argv[++i] || opts.workspace;
+    else if (arg === '--since') {
+      const raw = argv[++i];
+      opts.sinceMs = /^\d+$/.test(raw || '') ? Number(raw) : Date.parse(raw || '') || 0;
+    } else if (arg === '--json') opts.json = true;
+  }
+  return opts;
+}
+
+const isCli =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+
+if (isCli) {
+  const opts = parseArgs(process.argv.slice(2));
+  const sessionFile = findLatestSessionFile(opts.workspace, { sinceMs: opts.sinceMs });
+  if (!sessionFile) {
+    console.error(`No Freepi session .jsonl found for workspace: ${path.resolve(opts.workspace)}`);
+    process.exit(1);
+  }
+  const result = readLastAssistantResponse(sessionFile, { sinceMs: opts.sinceMs });
+  if (!result) {
+    console.error(`No assistant text response found in: ${sessionFile}`);
+    process.exit(1);
+  }
+  if (opts.json) {
+    console.log(JSON.stringify(result, null, 2));
+  } else {
+    console.log(result.text);
+  }
+}
