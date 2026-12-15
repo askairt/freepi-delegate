@@ -303,7 +303,7 @@ function main() {
   let copiedToClipboard = false;
 
   if (effectivePrompt) {
-    const tasksDir = path.join(os.homedir(), '.cospan', 'freepi-tasks');
+    const tasksDir = path.join(os.homedir(), '.freepi-delegate', 'tasks');
     fs.mkdirSync(tasksDir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     taskFile = path.join(tasksDir, `task-${stamp}.md`);
@@ -331,7 +331,7 @@ function main() {
     freepiArgs.push('--continue');
   }
 
-  const tasksDir = path.join(os.homedir(), '.cospan', 'freepi-tasks');
+  const tasksDir = path.join(os.homedir(), '.freepi-delegate', 'tasks');
   fs.mkdirSync(tasksDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const startedAt = Date.now();

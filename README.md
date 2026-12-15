@@ -12,7 +12,7 @@ An Antigravity skill for delegating tasks to [`free-pi-cli`](https://freepi.ai) 
 - **Cross-platform Clipboard:** Copies the full prompt via `clip.exe` (Windows), `wl-copy` / `xclip` / `xsel` (Linux), or `pbcopy` (macOS).
 - **OS-Adaptive Context:** Prepends OS-appropriate shell rules (Windows PowerShell/cmd vs POSIX `bash`/`sh`), resolved tool `PATH`s, depth-2 workspace tree, and synced skills.
 - **Skill Syncing:** Automatically mirrors Antigravity user skills from `~/.gemini/config/skills/*` into `~/.free-pi/agent/skills/`.
-- **Zero-copy-paste `.jsonl` response capture:** Polls Freepi's session `.jsonl` under `~/.free-pi/agent/sessions/` and automatically delivers the final assistant response back to Antigravity when you `/quit` Freepi (and saves it to `~/.cospan/freepi-tasks/result-<timestamp>.md`).
+- **Zero-copy-paste `.jsonl` response capture:** Polls Freepi's session `.jsonl` under `~/.free-pi/agent/sessions/` and automatically delivers the final assistant response back to Antigravity when you `/quit` Freepi (and saves it to `~/.freepi-delegate/tasks/result-<timestamp>.md`).
 
 ## Prerequisites
 
