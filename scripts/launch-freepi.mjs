@@ -246,10 +246,16 @@ function attachResultCapture(child, workspace, tasksDir, stamp, startedAt) {
     if (result.timestamp && result.timestamp === lastPrintedTs) return;
     lastPrintedTs = result.timestamp || String(Date.now());
     const resultFile = path.join(tasksDir, `result-${stamp}.md`);
-    fs.writeFileSync(resultFile, result.text + '\n', 'utf8');
+    const touchedLine = result.filesTouched?.length
+      ? `Files   : ${result.filesTouched.join(', ')}\n`
+      : '';
+    fs.writeFileSync(resultFile, `${touchedLine}${result.text}\n`, 'utf8');
     console.log(`\n=== ${label} ===`);
     console.log(`Session : ${result.sessionFile}`);
     console.log(`Saved   : ${resultFile}`);
+    if (result.filesTouched?.length) {
+      console.log(`Files   : ${result.filesTouched.join(', ')}`);
+    }
     console.log(result.text);
   };
 

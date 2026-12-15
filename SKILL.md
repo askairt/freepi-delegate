@@ -41,4 +41,16 @@ description: Delegate coding tasks to free-pi-cli (Freepi) using DeepSeek V4.1 F
      node "$HOME/.gemini/config/skills/freepi-delegate/scripts/read-freepi-result.mjs" --workspace "<workspace-path>"
      ```
      Pass `--json` for structured metadata (`sessionFile`, `model`, `usage`, `text`).
-   - **When the user closes the Freepi terminal window**, `launch-freepi.mjs` automatically extracts the final assistant response from the session `.jsonl`, saves it to `~/.cospan/freepi-tasks/result-<timestamp>.md`, and prints it.
+   - **When the user closes the Freepi terminal window**, `launch-freepi.mjs` automatically extracts the final assistant response (and `filesTouched`) from the session `.jsonl`, saves it to `~/.cospan/freepi-tasks/result-<timestamp>.md`, and prints it.
+
+4. **Token-Efficient Post-Run Code Review (Structure, Syntax, Logic, Suggestions):**
+   - **If no files were touched** (`filesTouched` is empty), skip file reads (0 extra tokens) and present Freepi's response plus any suggestions it made.
+   - **If files were created or modified**, run zero-token checks first:
+     ```powershell
+     node "$HOME/.gemini/config/skills/freepi-delegate/scripts/read-freepi-result.mjs" --workspace "<workspace-path>" --json --check
+     ```
+     and `git diff --stat -- <files>` (for tracked modified files).
+   - **Inspect code economically:**
+     - For modified files, review `git diff -- <file>` instead of reading the entire file.
+     - For newly created files, check structure/exports/entry points and read only the key logic sections needed to verify correctness (avoid reading huge unchanged files).
+   - **Report clearly:** summarize syntax check results, structure/logic review findings, and explicitly surface any **suggestions** Freepi included in its response.

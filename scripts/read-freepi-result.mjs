@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 export function encodeFreepiWorkspaceDir(workspace) {
   const resolved = path.resolve(workspace);
@@ -45,6 +46,7 @@ export function readLastAssistantResponse(sessionFile, { sinceMs = 0 } = {}) {
   if (!sessionFile || !fs.existsSync(sessionFile)) return null;
   const lines = fs.readFileSync(sessionFile, 'utf8').split(/\r?\n/).filter(Boolean);
 
+  const touchedSet = new Set();
   let lastAssistant = null;
   for (const line of lines) {
     let obj;
@@ -58,6 +60,15 @@ export function readLastAssistantResponse(sessionFile, { sinceMs = 0 } = {}) {
     if (sinceMs && msgTs && msgTs < sinceMs) continue;
 
     const content = Array.isArray(obj.message.content) ? obj.message.content : [];
+    for (const part of content) {
+      if (part?.type === 'toolCall' && (part.name === 'write' || part.name === 'edit')) {
+        const targetPath = part.arguments?.path || part.arguments?.file_path;
+        if (typeof targetPath === 'string' && targetPath.trim()) {
+          touchedSet.add(targetPath.trim());
+        }
+      }
+    }
+
     const text = content
       .filter((part) => part?.type === 'text' && typeof part.text === 'string')
       .map((part) => part.text)
@@ -71,15 +82,44 @@ export function readLastAssistantResponse(sessionFile, { sinceMs = 0 } = {}) {
         stopReason: obj.message.stopReason || null,
         timestamp: obj.timestamp || null,
         usage: obj.message.usage || null,
+        filesTouched: Array.from(touchedSet),
         text,
       };
     }
   }
+  if (lastAssistant) {
+    lastAssistant.filesTouched = Array.from(touchedSet);
+  }
   return lastAssistant;
 }
 
+export function runSyntaxChecks(workspace, filesTouched = []) {
+  const results = [];
+  for (const relOrAbs of filesTouched) {
+    const full = path.isAbsolute(relOrAbs) ? relOrAbs : path.resolve(workspace, relOrAbs);
+    if (!fs.existsSync(full)) continue;
+    if (/\.(mjs|cjs|js)$/i.test(full)) {
+      const res = spawnSync(process.execPath, ['--check', full], { encoding: 'utf8' });
+      results.push({
+        file: relOrAbs,
+        check: 'node --check',
+        ok: res.status === 0,
+        ...(res.status !== 0 ? { error: (res.stderr || res.stdout || '').trim() } : {}),
+      });
+    } else if (/\.json$/i.test(full)) {
+      try {
+        JSON.parse(fs.readFileSync(full, 'utf8'));
+        results.push({ file: relOrAbs, check: 'JSON.parse', ok: true });
+      } catch (err) {
+        results.push({ file: relOrAbs, check: 'JSON.parse', ok: false, error: err.message });
+      }
+    }
+  }
+  return results;
+}
+
 function parseArgs(argv) {
-  const opts = { workspace: process.cwd(), sinceMs: 0, json: false };
+  const opts = { workspace: process.cwd(), sinceMs: 0, json: false, check: false };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--workspace' || arg === '-w') opts.workspace = argv[++i] || opts.workspace;
@@ -87,6 +127,7 @@ function parseArgs(argv) {
       const raw = argv[++i];
       opts.sinceMs = /^\d+$/.test(raw || '') ? Number(raw) : Date.parse(raw || '') || 0;
     } else if (arg === '--json') opts.json = true;
+    else if (arg === '--check') opts.check = true;
   }
   return opts;
 }
@@ -105,6 +146,9 @@ if (isCli) {
   if (!result) {
     console.error(`No assistant text response found in: ${sessionFile}`);
     process.exit(1);
+  }
+  if (opts.check) {
+    result.syntaxChecks = runSyntaxChecks(opts.workspace, result.filesTouched);
   }
   if (opts.json) {
     console.log(JSON.stringify(result, null, 2));

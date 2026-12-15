@@ -67,11 +67,13 @@ In Antigravity, invoke `/freepi-delegate`:
 | `--no-clipboard` | Do not overwrite the Windows clipboard |
 | `--raw` | Do not prepend OS/PATH/workspace/skills context |
 
-### Reading the Latest Response Manually
+### Reading the Latest Response & Running Zero-Token Checks
 
 ```powershell
-node "$HOME\.gemini\config\skills\freepi-delegate\scripts\read-freepi-result.mjs" --workspace "<workspace-path>" --json
+node "$HOME\.gemini\config\skills\freepi-delegate\scripts\read-freepi-result.mjs" --workspace "<workspace-path>" --json --check
 ```
+
+`--json --check` outputs Freepi's final response, `filesTouched` (extracted from `write`/`edit` tool calls in the `.jsonl`), and zero-token syntax check results (`node --check` / `JSON.parse`) so Antigravity can perform a targeted structure & logic review without wasting tokens.
 
 ## License
 
