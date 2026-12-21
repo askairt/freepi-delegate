@@ -17,7 +17,7 @@ function parseArgs(argv) {
     noClipboard: false,
     noAutoPaste: false,
     raw: false,
-    checkIntervalSeconds: 60,
+    checkIntervalSeconds: 120,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -61,7 +61,7 @@ function parseArgs(argv) {
           '  --no-clipboard            Do not overwrite the system clipboard',
           '  --no-auto-paste           Do not send Ctrl+V + Enter to Freepi',
           '  --raw                     Do not prepend OS/PATH/workspace context',
-          '  --check-interval <sec>    Progress check interval in seconds (default: 60, 0 disables)',
+          '  --check-interval <sec>    Progress check interval in seconds (default: 120, 0 disables)',
         ].join('\n')
       );
       process.exit(0);

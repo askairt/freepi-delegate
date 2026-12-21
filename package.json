@@ -1,6 +1,6 @@
 {
   "name": "freepi-delegate",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Antigravity skill for delegating coding tasks to free-pi-cli (Freepi) in a visible Windows terminal with automatic context injection, auto-submit, and .jsonl response capture.",
   "type": "module",
   "license": "MIT",
