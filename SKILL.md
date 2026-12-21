@@ -3,9 +3,16 @@ name: freepi-delegate
 description: Delegate coding tasks to free-pi-cli (Freepi) using DeepSeek V4.1 Flash (`deepseek-v4.1-flash`) in a visible terminal window so the user can watch live agent progress. Use when the user asks to delegate work to Freepi / free-pi-cli.
 ---
 
-# freepi-delegate — Visible Terminal Delegation to `free-pi-cli`
+# freepi-delegate — Orchestrated Terminal Delegation to `free-pi-cli`
 
 `freepi-delegate` launches `npx -y free-pi-cli@latest` in a **new visible terminal window** in the current workspace with `--model deepseek-v4.1-flash` (since `free-pi-cli` is an interactive TUI agent).
+
+## Orchestrator Role (Mandatory When Triggered)
+
+Whenever `freepi-delegate` is invoked, **you (the current host model) MUST act as the orchestrator**:
+1. **Delegate, don't implement directly:** Frame a clear, self-contained task brief (goal, target files, constraints, verification command, and ask Freepi to end with 1–2 short suggestions), then launch Freepi via `launch-freepi.mjs` instead of editing the delegated files yourself.
+2. **Monitor progress without tight polling:** While Freepi is running in the visible terminal, use the `schedule` tool (`DurationSeconds: 60`, `TimerCondition: 'any'`) to check progress every **60 seconds** (or `90`–`120` seconds for larger multi-file tasks) until Freepi completes its turn or exits. `TimerCondition: 'any'` automatically cancels the timer if `launch-freepi.mjs` finishes early on `/quit`.
+3. **Review & integrate:** Once Freepi completes its turn (detected by `--status` or when the terminal closes), run the staged post-run review (Section 4) before accepting or building on the changes.
 
 ## How to Delegate
 
@@ -35,12 +42,19 @@ description: Delegate coding tasks to free-pi-cli (Freepi) using DeepSeek V4.1 F
    - Copies the full prompt to the system clipboard (`clip.exe` on Windows, `wl-copy`/`xclip`/`xsel` on Linux, `pbcopy` on macOS) and, on Windows, auto-submits `"Read <taskFile> and execute the Task section."` into the Freepi TUI via `WScript.Shell` (pass `--no-auto-paste` to disable).
    - Opens a visible terminal window in `--workspace` running `npx -y free-pi-cli@latest --model deepseek-v4.1-flash`.
 
-3. Reading Freepi's response automatically (no manual copy-paste):
-   - **While the terminal is still open** (or after Freepi finishes a turn), read the latest assistant response directly from `~/.free-pi/agent/sessions/`:
-     ```bash
+3. Monitoring progress & reading Freepi's response automatically (no manual copy-paste):
+   - **Check progress while the terminal is still open** (recommended: every **60s** via `schedule` with `TimerCondition: 'any'`):
+     ```powershell
+     node "$HOME/.gemini/config/skills/freepi-delegate/scripts/read-freepi-result.mjs" --workspace "<workspace-path>" --status
+     ```
+     This returns a compact JSON status (`state`: `'working'` | `'turn_complete'`, `lastActivityAgoSec`, `lastTool`, `filesTouched`, and `textPreview`/`text`).
+     - If `state === 'working'`, report a brief 1–2 line progress update (or note if `lastActivityAgoSec > 180` in case Freepi is waiting for input) and schedule the next 60s check.
+     - If `state === 'turn_complete'`, you can immediately run Section 4 (`--json --check` + staged review) without waiting for `/quit`.
+   - **Read full response directly** (when needed):
+     ```powershell
      node "$HOME/.gemini/config/skills/freepi-delegate/scripts/read-freepi-result.mjs" --workspace "<workspace-path>"
      ```
-     Pass `--json` for structured metadata (`sessionFile`, `model`, `usage`, `text`).
+     Pass `--json` for structured metadata (`sessionFile`, `model`, `usage`, `filesTouched`, `text`).
    - **When the user closes the Freepi terminal window**, `launch-freepi.mjs` automatically extracts the final assistant response (and `filesTouched`) from the session `.jsonl`, saves it to `~/.freepi-delegate/tasks/result-<timestamp>.md`, and prints it.
 
 4. **Token-Efficient Post-Run Code Review (Structure, Syntax, Logic, Suggestions):**
