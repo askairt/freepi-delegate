@@ -66,6 +66,7 @@ In Antigravity, invoke `/freepi-delegate`:
 | `--no-auto-paste` | Do not auto-submit into the terminal |
 | `--no-clipboard` | Do not overwrite the Windows clipboard |
 | `--raw` | Do not prepend OS/PATH/workspace/skills context |
+| `--check-interval <sec>` | Orchestrator progress check interval in seconds (default: `60`, `0` disables) |
 
 ### Checking Live Progress or Reading the Final Response
 

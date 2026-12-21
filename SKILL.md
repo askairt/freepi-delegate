@@ -11,7 +11,10 @@ description: Delegate coding tasks to free-pi-cli (Freepi) using DeepSeek V4.1 F
 
 Whenever `freepi-delegate` is invoked, **you (the current host model) MUST act as the orchestrator**:
 1. **Delegate, don't implement directly:** Frame a clear, self-contained task brief (goal, target files, constraints, verification command, and ask Freepi to end with 1–2 short suggestions), then launch Freepi via `launch-freepi.mjs` instead of editing the delegated files yourself.
-2. **Monitor progress without tight polling:** While Freepi is running in the visible terminal, use the `schedule` tool (`DurationSeconds: 60`, `TimerCondition: 'any'`) to check progress every **60 seconds** (or `90`–`120` seconds for larger multi-file tasks) until Freepi completes its turn or exits. `TimerCondition: 'any'` automatically cancels the timer if `launch-freepi.mjs` finishes early on `/quit`.
+2. **Monitor progress without tight polling:** While Freepi is running in the visible terminal, use the `schedule` tool (`DurationSeconds: <interval>`, `TimerCondition: 'any'`) to check progress periodically until Freepi completes its turn or exits:
+   - **Default interval:** `60` seconds (`90`–`120` seconds for larger multi-file tasks).
+   - **User-specified interval:** If the user specifies an interval when calling `/freepi-delegate` (e.g., `"check every 30s"`, `"interval 45s"`, `--check-interval 90`, or `"no check"` / `0`), pass `--check-interval <sec>` to `launch-freepi.mjs` and use that exact `DurationSeconds` in `schedule` (skip `schedule` if `0`).
+   - `TimerCondition: 'any'` automatically cancels the timer if `launch-freepi.mjs` finishes early on `/quit`.
 3. **Review & integrate:** Once Freepi completes its turn (detected by `--status` or when the terminal closes), run the staged post-run review (Section 4) before accepting or building on the changes.
 
 ## How to Delegate
@@ -43,7 +46,7 @@ Whenever `freepi-delegate` is invoked, **you (the current host model) MUST act a
    - Opens a visible terminal window in `--workspace` running `npx -y free-pi-cli@latest --model deepseek-v4.1-flash`.
 
 3. Monitoring progress & reading Freepi's response automatically (no manual copy-paste):
-   - **Check progress while the terminal is still open** (recommended: every **60s** via `schedule` with `TimerCondition: 'any'`):
+   - **Check progress while the terminal is still open** (using the configured check interval, default **60s**, via `schedule` with `TimerCondition: 'any'`):
      ```powershell
      node "$HOME/.gemini/config/skills/freepi-delegate/scripts/read-freepi-result.mjs" --workspace "<workspace-path>" --status
      ```

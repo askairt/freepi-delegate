@@ -17,6 +17,7 @@ function parseArgs(argv) {
     noClipboard: false,
     noAutoPaste: false,
     raw: false,
+    checkIntervalSeconds: 60,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -41,6 +42,9 @@ function parseArgs(argv) {
       opts.noAutoPaste = true;
     } else if (arg === '--raw') {
       opts.raw = true;
+    } else if (arg === '--check-interval') {
+      const n = Number(argv[++i]);
+      if (Number.isFinite(n) && n >= 0) opts.checkIntervalSeconds = Math.round(n);
     } else if (arg === '--help' || arg === '-h') {
       console.log(
         [
@@ -57,6 +61,7 @@ function parseArgs(argv) {
           '  --no-clipboard            Do not overwrite the system clipboard',
           '  --no-auto-paste           Do not send Ctrl+V + Enter to Freepi',
           '  --raw                     Do not prepend OS/PATH/workspace context',
+          '  --check-interval <sec>    Progress check interval in seconds (default: 60, 0 disables)',
         ].join('\n')
       );
       process.exit(0);
@@ -374,6 +379,7 @@ function main() {
           taskFile,
           launcherFile: cmdFile,
           copiedToClipboard,
+          checkIntervalSeconds: opts.checkIntervalSeconds,
         },
         null,
         2
