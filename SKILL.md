@@ -20,6 +20,13 @@ Whenever `freepi-delegate` is invoked, **you (the current host model) MUST act a
 
 ## How to Delegate
 
+0. **Structure the task with a scoped roadmap (for non-trivial work):**
+   - Do a quick, targeted lookup first (symbols/structure/entry points—avoid reading whole files unnecessarily), then give Freepi a clear file/symbol-level roadmap rather than an open-ended prompt or brittle line-by-line code.
+   - Format `--prompt` / `--prompt-file` with:
+     - **Goal & Non-Goals:** what "done" looks like and what *not* to touch.
+     - **Phased Roadmap:** target files/symbols and expected behavior per phase (let Freepi read full file details and implement).
+     - **Verification:** exact check/test command(s) Freepi should run before finishing.
+
 1. Run the launcher script with **`IsDaemon: false`** (the default) and `WaitMsBeforeAsync: 2000`. Because `launch-freepi.mjs` waits for the visible terminal window to close (`cmd.exe` on Windows, `gnome-terminal`/`konsole`/`xfce4-terminal`/`kitty`/`alacritty`/`wezterm`/`xterm` on Linux, `Terminal.app` on macOS, or direct foreground `npx` when headless), keeping `IsDaemon: false` lets Antigravity **automatically wake up and deliver Freepi's final response** as soon as the Freepi session exits:
    - **Windows (PowerShell):**
      ```powershell
